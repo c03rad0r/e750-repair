@@ -40,6 +40,8 @@ def test_role_configures_stargate_wan_and_dhcp() -> None:
         "wireless.{{ e750_stargate_iface }}.key",
         "network.wwan.proto='dhcp'",
         "network.wwan.metric",
+        "e750_ap_iface",
+        "disabled='1'",
         "uci commit wireless",
         "wifi reload",
         "dhcp.{{ e750_private_network }}",

@@ -11,6 +11,9 @@ e750_stargate_psk: "{{ vault_e750_stargate_psk | default('') }}"
 e750_stargate_iface: "sta"
 e750_stargate_encryption: "psk2"
 e750_sta_dev: "phy1-sta0"
+# The single 2.4 GHz radio cannot serve an AP on channel 1 and a STA on the
+# StarGate channel at the same time; the AP must stay disabled.
+e750_ap_iface: "default_radio0"
 e750_wan_metric: 9
 e750_require_uplink: true
 

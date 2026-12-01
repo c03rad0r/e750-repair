@@ -27,6 +27,9 @@ E750 eth0 192.168.8.1/24  ──►  MT6000 lan4 192.168.8.2 (wan_auto_lan4, bac
   `wwan1` is down with **`NO_SUBSCRIBER`** — a SIM/service issue outside IaC.
 - The E750 AP (`TollGate-E750`) stays disabled: the single 2.4 GHz radio is
   STA-only, and mac80211 cannot run a useful AP on the same radio as the STA.
+  The live UCI had `default_radio0.disabled='0'` on channel 1 while the STA
+  needed StarGate's channel 11; that channel conflict produced association
+  followed by a 4-way-handshake timeout. The role now disables the AP.
 
 ## What the role does
 

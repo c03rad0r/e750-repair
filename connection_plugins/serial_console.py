@@ -248,17 +248,43 @@ class Connection(ConnectionBase):
     def _exec_checksum(self, cmd: str):
         retries = int(self.get_option("retries"))
         window = float(self.get_option("timeout")) / 4.0
+        payload = cmd.encode()
+        b64 = base64.b64encode(payload).decode()
+        sha = hashlib.sha256(payload).hexdigest()
+        # The E750's console line discipline truncates a long single-line
+        # wrapper (leaving an open quote and a `>` prompt). Upload the base64
+        # in short append lines instead, then verify/execute in one short line.
+        chunks = [b64[i:i + 200] for i in range(0, len(b64), 200)]
         best = ""
-
-        # Very long commands would need a wrapper the console line discipline
-        # may truncate; fall back to the echo path for those.
-        if len(base64.b64encode(cmd.encode())) > 2000:
-            return self._exec_legacy(cmd)
 
         for _ in range(retries):
             nonce = secrets.token_hex(4)
-            self._send(self._build_checksum_line(cmd, nonce))
-            raw = self._drain_until(window, [f"__DONE_{nonce}__"])
+            begin = f"__BEGIN_{nonce}__"
+            end = f"__END_{nonce}__"
+            done = f"__DONE_{nonce}__"
+            lines = [": > /tmp/.ansible-cmd.b64"]
+            lines += [
+                f"printf '%s' '{ch}' >> /tmp/.ansible-cmd.b64" for ch in chunks
+            ]
+            lines.append(
+                "base64 -d /tmp/.ansible-cmd.b64 > /tmp/.ansible-cmd 2>/dev/null"
+            )
+            lines.append(
+                "G_ANS=$(sha256sum /tmp/.ansible-cmd 2>/dev/null | cut -d' ' -f1)"
+            )
+            lines.append(
+                f"if [ \"$G_ANS\" = '{sha}' ]; then echo {begin}; "
+                f"sh /tmp/.ansible-cmd; RC_ANS=$?; echo {end}; "
+                "else RC_ANS=97; fi"
+            )
+            lines.append("rm -f /tmp/.ansible-cmd.b64 /tmp/.ansible-cmd")
+            lines.append(f"echo {done} $RC_ANS")
+
+            self._serial.write(b"\x03\x15")
+            time.sleep(0.2)
+            self._serial.reset_input_buffer()
+            self._serial.write(("\r".join(lines) + "\r").encode())
+            raw = self._drain_until(window, [done])
             text = raw.decode("utf-8", errors="replace").replace("\r", "")
             parsed = self._parse_checksum(text, nonce)
             if parsed is not None:

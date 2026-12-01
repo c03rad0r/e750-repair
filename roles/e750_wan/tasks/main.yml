@@ -46,6 +46,9 @@
     uci set network.wwan.proto='dhcp'
     uci set network.wwan.metric='{{ e750_wan_metric }}'
     uci set network.wwan.disabled='0'
+    if uci -q get wireless.{{ e750_ap_iface }} >/dev/null 2>&1; then
+      uci set wireless.{{ e750_ap_iface }}.disabled='1'
+    fi
     uci commit wireless
     uci commit network
     wifi reload
