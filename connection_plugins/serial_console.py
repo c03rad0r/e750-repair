@@ -140,6 +140,29 @@ class Connection(ConnectionBase):
                 end = time.time() + window
         return buf
 
+    def _drain_until(self, window: float, markers) -> bytes:
+        """Read until a completion marker arrives or the absolute window ends.
+
+        The E750's MCU/OLED daemon writes status JSON to the console every few
+        seconds. The silence-based ``_drain`` never sees a quiet gap on that
+        device, so a marker-based read is required for long commands.
+        """
+        end = time.time() + window
+        buf = b""
+        needles = [m.encode() if isinstance(m, str) else m for m in markers]
+        while time.time() < end:
+            chunk = self._serial.read(8192)
+            if chunk:
+                buf += chunk
+                if any(n in buf for n in needles):
+                    # One short grace read to capture the rest of the line.
+                    time.sleep(0.2)
+                    buf += self._serial.read(8192)
+                    break
+            else:
+                time.sleep(0.01)
+        return buf
+
     def _send(self, cmd: str) -> None:
         # Ctrl-C abandons a continuation prompt; Ctrl-U kills a partial line.
         # Without this, a corrupted byte from a previous command can leave the
@@ -170,15 +193,25 @@ class Connection(ConnectionBase):
         return (rc, out.encode(), err.encode())
 
     def _probe_checksum(self) -> bool:
-        """Check once whether the device can decode base64 and hash it."""
+        """Check once whether the device can decode base64 and hash it.
+
+        This must use the marker drain: the E750's MCU status JSON keeps the
+        console busy, so the silence-based legacy probe can wait forever.
+        """
         try:
-            rc, out, _ = self._exec_legacy(
+            nonce = secrets.token_hex(4)
+            marker = f"__CKSUM_OK_{nonce}__"
+            self._send(
                 "command -v base64 >/dev/null 2>&1 && "
-                "command -v sha256sum >/dev/null 2>&1 && echo __CKSUM_OK__"
+                "command -v sha256sum >/dev/null 2>&1 && "
+                f"echo {marker}"
             )
+            raw = self._drain_until(
+                min(10.0, float(self.get_option("timeout"))), [marker]
+            )
+            return marker.encode() in raw
         except AnsibleConnectionFailure:
             return False
-        return rc == 0 and "__CKSUM_OK__" in out
 
     @staticmethod
     def _build_checksum_line(cmd: str, nonce: str) -> str:
@@ -225,7 +258,7 @@ class Connection(ConnectionBase):
         for _ in range(retries):
             nonce = secrets.token_hex(4)
             self._send(self._build_checksum_line(cmd, nonce))
-            raw = self._drain(window)
+            raw = self._drain_until(window, [f"__DONE_{nonce}__"])
             text = raw.decode("utf-8", errors="replace").replace("\r", "")
             parsed = self._parse_checksum(text, nonce)
             if parsed is not None:
