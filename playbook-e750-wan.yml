@@ -1,0 +1,26 @@
+---
+# Configure the GL-E750 as the fleet's backup WAN gateway over its serial
+# console. Run from x280 (the host with the E750 UART).
+#
+#   LC_ALL=C.UTF-8 ansible-playbook -i inventory/hosts.yml playbook-e750-wan.yml \
+#     -e device_serial_port=/dev/ttyUSB4 \
+#     -e @/tmp/e750-stargate.psk.yml
+#
+# /tmp/e750-stargate.psk.yml is mode 0600 and contains only:
+#   e750_stargate_psk: "<StarGate PSK>"
+# Remove it after the run. The role preserves the device key when the variable
+# is empty, so a later converge can run without the secret.
+- name: GL-E750 — StarGate WAN + private LAN
+  hosts: e750
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+
+  tasks:
+    - name: Clean the WAN firewall zone
+      ansible.builtin.include_role:
+        name: e750_network
+
+    - name: Configure the uplink and verify egress
+      ansible.builtin.include_role:
+        name: e750_wan

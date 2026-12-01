@@ -1,0 +1,126 @@
+---
+# Configure the E750's StarGate STA as the primary WAN and verify it.
+# The 4G MBIM (wwan1) and any BSBF/tproxy state are deliberately untouched.
+
+- name: Require the StarGate SSID
+  ansible.builtin.assert:
+    that:
+      - e750_stargate_ssid | length > 0
+    fail_msg: "e750_stargate_ssid must name the StarGate SSID"
+    quiet: true
+
+- name: Read the existing StarGate key
+  ansible.builtin.raw: uci -q get wireless.{{ e750_stargate_iface }}.key
+  register: _e750_live_key
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Resolve the effective StarGate key
+  ansible.builtin.set_fact:
+    e750_effective_psk: >-
+      {{ (e750_stargate_psk if (e750_stargate_psk | length >= 8)
+          else (_e750_live_key.stdout | default(''))) | trim }}
+  no_log: true
+
+- name: Require a StarGate key from the vault or the device
+  ansible.builtin.assert:
+    that:
+      - e750_effective_psk | length >= 8
+    fail_msg: >-
+      set e750_stargate_psk (or vault_e750_stargate_psk), or keep an existing
+      wireless.{{ e750_stargate_iface }}.key
+    quiet: true
+  no_log: true
+
+- name: Configure the StarGate STA and DHCP WAN
+  ansible.builtin.raw: |
+    set -e
+    uci set wireless.{{ e750_stargate_iface }}.ssid='{{ e750_stargate_ssid }}'
+    uci set wireless.{{ e750_stargate_iface }}.mode='sta'
+    uci set wireless.{{ e750_stargate_iface }}.network='wwan'
+    uci set wireless.{{ e750_stargate_iface }}.encryption='{{ e750_stargate_encryption }}'
+    uci set wireless.{{ e750_stargate_iface }}.key='{{ e750_effective_psk }}'
+    uci set wireless.{{ e750_stargate_iface }}.disabled='0'
+    uci set network.wwan=interface
+    uci set network.wwan.proto='dhcp'
+    uci set network.wwan.metric='{{ e750_wan_metric }}'
+    uci set network.wwan.disabled='0'
+    uci commit wireless
+    uci commit network
+    wifi reload
+    echo sta-configured
+  no_log: true
+  changed_when: true
+
+- name: Ensure the private LAN DHCP pool exists
+  ansible.builtin.raw: |
+    set -e
+    [ "$(uci -q get dhcp.{{ e750_private_network }})" = "dhcp" ] || \
+      uci set dhcp.{{ e750_private_network }}=dhcp
+    uci set dhcp.{{ e750_private_network }}.interface='{{ e750_private_network }}'
+    uci set dhcp.{{ e750_private_network }}.start='{{ e750_dhcp_start }}'
+    uci set dhcp.{{ e750_private_network }}.limit='{{ e750_dhcp_limit }}'
+    uci set dhcp.{{ e750_private_network }}.leasetime='{{ e750_dhcp_leasetime }}'
+    uci commit dhcp
+    /etc/init.d/dnsmasq restart
+    echo dhcp-ok
+  changed_when: true
+
+- name: Wait for the StarGate association
+  ansible.builtin.raw: |
+    i=0
+    while [ "$i" -lt 25 ]; do
+      if iw dev {{ e750_sta_dev }} link 2>/dev/null | grep -q 'Connected'; then
+        iw dev {{ e750_sta_dev }} link 2>/dev/null | grep -E 'SSID|freq|signal'
+        exit 0
+      fi
+      i=$((i + 1))
+      sleep 2
+    done
+    echo "not associated after 50s"
+    iw dev {{ e750_sta_dev }} link 2>/dev/null || true
+    exit 1
+  register: _e750_link
+  changed_when: false
+  failed_when: _e750_link.rc != 0 and e750_require_uplink | bool
+
+- name: Bring up the STA WAN and wait for DHCP
+  ansible.builtin.raw: |
+    set -e
+    ifup wwan >/dev/null 2>&1 || true
+    i=0
+    while [ "$i" -lt 20 ]; do
+      if ifstatus wwan 2>/dev/null | grep -q '"up": true'; then
+        ifstatus wwan 2>/dev/null | grep -E '"up"|"device"|"address"' | head -6
+        exit 0
+      fi
+      i=$((i + 1))
+      sleep 2
+    done
+    echo "wwan did not come up"
+    ifstatus wwan 2>/dev/null | head -20
+    exit 1
+  register: _e750_wwan
+  changed_when: true
+  failed_when: _e750_wwan.rc != 0 and e750_require_uplink | bool
+
+- name: Verify egress from the E750
+  ansible.builtin.raw: |
+    if ping -c2 -W2 1.1.1.1 >/dev/null 2>&1; then
+      echo EGRESS_OK
+    else
+      echo EGRESS_FAIL
+      ip -4 -br a
+      exit 1
+    fi
+  register: _e750_egress
+  changed_when: false
+  failed_when: e750_require_uplink | bool and 'EGRESS_OK' not in _e750_egress.stdout
+
+- name: Show the E750 WAN state
+  ansible.builtin.debug:
+    msg:
+      - "link: {{ _e750_link.stdout_lines | default([]) }}"
+      - "wwan: {{ _e750_wwan.stdout_lines | default([]) }}"
+      - "egress: {{ _e750_egress.stdout_lines | default([]) }}"

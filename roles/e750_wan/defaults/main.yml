@@ -1,0 +1,21 @@
+---
+# E750 WAN/uplink policy. The E750 is the fleet's backup gateway: eth0 is the
+# management LAN (br-private 192.168.8.1/24, DHCP 100-249), and the uplink is
+# either the 2.4 GHz StarGate STA (wwan) or the 4G MBIM (wwan1).
+#
+# The StarGate key is a secret. Provide it with
+#   -e e750_stargate_psk=...          (or a mode-0600 extra-vars file),
+# or leave it empty to preserve the device's existing key.
+e750_stargate_ssid: "StarGate"
+e750_stargate_psk: "{{ vault_e750_stargate_psk | default('') }}"
+e750_stargate_iface: "sta"
+e750_stargate_encryption: "psk2"
+e750_sta_dev: "phy1-sta0"
+e750_wan_metric: 9
+e750_require_uplink: true
+
+# Downstream LAN served to the MT6000 WAN port.
+e750_private_network: "private"
+e750_dhcp_start: 100
+e750_dhcp_limit: 150
+e750_dhcp_leasetime: "12h"
