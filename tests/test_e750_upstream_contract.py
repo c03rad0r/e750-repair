@@ -52,7 +52,7 @@ def test_role_keeps_secrets_out_of_the_repo_and_logs() -> None:
     assert "vault_e750_stargate_psk" in defaults
     assert "vault_e750_hotspot_psk" in defaults
     assert "no_log: true" in tasks
-    assert "mode: '0600'" in tasks
+    assert "chmod 600" in tasks
     assert "e750_upstream_stargate_psk" in template
     assert "CHANGEME" not in defaults
 

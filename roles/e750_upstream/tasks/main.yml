@@ -53,13 +53,23 @@
   no_log: true
 
 - name: Install the upstream candidate configuration
-  ansible.builtin.template:
-    src: e750_upstream.conf.j2
-    dest: /etc/config/e750_upstream
-    owner: root
-    group: root
-    mode: '0600'
+  ansible.builtin.raw: |
+    set -e
+    printf '%s' '{{ lookup('template', 'e750_upstream.conf.j2') | b64encode }}' |
+      base64 -d > /etc/config/e750_upstream
+    chmod 600 /etc/config/e750_upstream
+    grep -q '^config settings' /etc/config/e750_upstream
+    echo config-installed
   no_log: true
+  changed_when: true
+
+- name: Verify the upstream config is installed
+  ansible.builtin.raw: |
+    test -s /etc/config/e750_upstream &&
+      echo candidates=$(grep -c '^config candidate' /etc/config/e750_upstream)
+  register: _e750_upstream_conf
+  changed_when: false
+  failed_when: "'candidates=' not in _e750_upstream_conf.stdout"
 
 - name: Install the supervisor
   ansible.builtin.raw: |
