@@ -1,0 +1,20 @@
+---
+# E750 upstream supervisor. One 2.4 GHz radio: StarGate and the phone hotspot
+# are mutually exclusive; 4G runs alongside the selected Wi-Fi STA.
+e750_upstream_enabled: true
+e750_upstream_fail_threshold: 3
+e750_upstream_cooldown: 300
+e750_upstream_lan_down_after: 180
+e750_upstream_probe_target: "1.1.1.1"
+
+e750_stargate_ssid: "StarGate"
+e750_stargate_psk: "{{ vault_e750_stargate_psk | default('') }}"
+e750_upstream_stargate_min_signal: -70
+e750_upstream_stargate_priority: 100
+
+# Optional phone hotspot. Leave the SSID empty to keep the candidate inactive;
+# the supervisor then only handles StarGate + 4G.
+e750_upstream_hotspot_ssid: ""
+e750_upstream_hotspot_psk: "{{ vault_e750_hotspot_psk | default('') }}"
+e750_upstream_hotspot_priority: 50
+e750_upstream_hotspot_min_signal: -75

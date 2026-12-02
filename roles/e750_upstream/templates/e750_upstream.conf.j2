@@ -1,0 +1,22 @@
+config settings 'settings'
+	option enabled '{{ e750_upstream_enabled | int }}'
+	option fail_threshold '{{ e750_upstream_fail_threshold }}'
+	option cooldown '{{ e750_upstream_cooldown }}'
+	option lan_down_after '{{ e750_upstream_lan_down_after }}'
+	option probe_target '{{ e750_upstream_probe_target }}'
+
+config candidate 'stargate'
+	option ssid '{{ e750_stargate_ssid }}'
+	option psk '{{ e750_upstream_stargate_psk }}'
+	option priority '{{ e750_upstream_stargate_priority }}'
+	option min_signal '{{ e750_upstream_stargate_min_signal }}'
+	option metered '0'
+
+{% if e750_upstream_hotspot_ssid | length > 0 %}
+config candidate 'hotspot'
+	option ssid '{{ e750_upstream_hotspot_ssid }}'
+	option psk '{{ e750_upstream_hotspot_psk }}'
+	option priority '{{ e750_upstream_hotspot_priority }}'
+	option min_signal '{{ e750_upstream_hotspot_min_signal }}'
+	option metered '1'
+{% endif %}

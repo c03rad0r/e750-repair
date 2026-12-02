@@ -1,0 +1,93 @@
+---
+# Configure the E750 upstream supervisor. Run `playbook-e750-wan.yml` first so
+# the base STA/DHCP/AP-disable config exists.
+#
+#   LC_ALL=C.UTF-8 ansible-playbook -i inventory/hosts.yml playbook-e750-upstream.yml \
+#     -e device_serial_port=/dev/ttyUSB4 \
+#     -e @/tmp/e750-upstream-secrets.yml
+#
+# The extra-vars file is mode 0600 and contains e750_stargate_psk and, if a
+# phone hotspot is in use, e750_upstream_hotspot_ssid / _psk. Remove it after.
+
+- name: Require the e750_wan base configuration
+  ansible.builtin.raw: |
+    test -n "$(uci -q get wireless.sta.ssid)" &&
+      test -n "$(uci -q get network.wwan)" &&
+      echo base-ok
+  register: _e750_upstream_base
+  changed_when: false
+  failed_when: "'base-ok' not in _e750_upstream_base.stdout"
+
+- name: Read the existing StarGate key
+  ansible.builtin.raw: uci -q get wireless.sta.key
+  register: _e750_upstream_live_key
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Resolve the StarGate key
+  ansible.builtin.set_fact:
+    e750_upstream_stargate_psk: >-
+      {{ (e750_stargate_psk if (e750_stargate_psk | length >= 8)
+          else (_e750_upstream_live_key.stdout | default(''))) | trim }}
+  no_log: true
+
+- name: Require a StarGate key
+  ansible.builtin.assert:
+    that:
+      - e750_upstream_stargate_psk | length >= 8
+    fail_msg: >-
+      set e750_stargate_psk (or vault_e750_stargate_psk), or keep an existing
+      wireless.sta.key
+    quiet: true
+  no_log: true
+
+- name: Require a hotspot key when a hotspot SSID is set
+  ansible.builtin.assert:
+    that:
+      - e750_upstream_hotspot_psk | length >= 8
+    fail_msg: >-
+      set e750_upstream_hotspot_psk when e750_upstream_hotspot_ssid is set
+    quiet: true
+  when: e750_upstream_hotspot_ssid | length > 0
+  no_log: true
+
+- name: Install the upstream candidate configuration
+  ansible.builtin.template:
+    src: e750_upstream.conf.j2
+    dest: /etc/config/e750_upstream
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+
+- name: Install the supervisor
+  ansible.builtin.raw: |
+    set -e
+    cat > /usr/bin/e750-upstream <<'E750_UPSTREAM_EOF'
+    {{ lookup('file', 'e750-upstream.sh') }}
+    E750_UPSTREAM_EOF
+    chmod 755 /usr/bin/e750-upstream
+    sh -n /usr/bin/e750-upstream
+    echo supervisor-installed
+  changed_when: true
+
+- name: Install the supervisor cron entry
+  ansible.builtin.raw: |
+    set -e
+    touch /etc/crontabs/root
+    grep -q 'e750-upstream tick' /etc/crontabs/root || \
+      echo '* * * * * /usr/bin/e750-upstream tick >/dev/null 2>&1' >> /etc/crontabs/root
+    chmod 600 /etc/crontabs/root
+    /etc/init.d/cron restart >/dev/null 2>&1 || true
+    grep 'e750-upstream' /etc/crontabs/root
+  changed_when: true
+
+- name: Run a dry-run tick
+  ansible.builtin.raw: /usr/bin/e750-upstream tick --dry-run
+  register: _e750_upstream_dry
+  changed_when: false
+
+- name: Show the supervisor state
+  ansible.builtin.debug:
+    msg: "{{ _e750_upstream_dry.stdout_lines }}"

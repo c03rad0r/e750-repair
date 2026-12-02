@@ -1,0 +1,20 @@
+---
+# Configure the E750 upstream supervisor over its serial console.
+#
+#   LC_ALL=C.UTF-8 ansible-playbook -i inventory/hosts.yml playbook-e750-upstream.yml \
+#     -e device_serial_port=/dev/ttyUSB4 \
+#     -e @/tmp/e750-upstream-secrets.yml
+#
+# Run playbook-e750-wan.yml first. The supervisor selects one 2.4 GHz STA
+# (StarGate or an optional phone hotspot), keeps 4G as a metric-13 fallback,
+# and gates eth0 when no upstream is healthy so the MT6000 drops the dead path.
+- name: GL-E750 — upstream supervisor
+  hosts: e750
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+
+  tasks:
+    - name: Apply the upstream supervisor role
+      ansible.builtin.include_role:
+        name: e750_upstream
